@@ -5,10 +5,12 @@
  */
 
 // ============================================================================
-// 1. REST Chat CRUD Service & Singleton
+// 1. REST Chat CRUD Service & Singleton & Streaming Service
 // ============================================================================
 export { ChatAPIService, chatApiService } from "./chatApiService";
 export type { ChatAPIServiceOptions } from "./chatApiService";
+export { streamChatCompletions } from "./chatStreamService";
+export type { StreamChatOptions } from "./chatStreamService";
 
 // ============================================================================
 // 2. FinOps Ledger & Pricing Calculator Engine

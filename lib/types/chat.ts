@@ -53,13 +53,68 @@ export interface CreateMessageDTO {
 }
 
 /**
+ * Model execution tier enforced by Server-Side AI Gateway:
+ * - "fast": Rapid deterministic analytics with lightweight token footprint
+ * - "deep": Exhaustive multi-horizon decomposition & comparative fiscal analysis
+ */
+export type ChatModelTier = "fast" | "deep";
+
+/**
  * BFF Route Handler Request (/api/chat)
  */
 export interface ChatApiRequest {
   sessionId?: string;
   userId?: string;
   query: string;
+  tier?: ChatModelTier;
+  stream?: boolean;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
+}
+
+/**
+ * Server-Side AI Gateway Payload (POST /api/v1/chat/completions)
+ * Note: user_id is strictly derived from auth headers, not request body.
+ */
+export interface GoChatCompletionsRequest {
+  session_id?: string;
+  message: string;
+  tier?: ChatModelTier;
+}
+
+/**
+ * Server-Sent Events emitted by the Go Backend AI Gateway
+ */
+export type ChatSSEEventType = "tool_start" | "delta" | "done" | "error";
+
+export interface ChatSSEToolStartEvent {
+  tool: string;
+  status?: string;
+}
+
+export interface ChatSSEDeltaEvent {
+  content: string;
+}
+
+export interface ChatSSEDoneEvent {
+  session_id?: string;
+  total_tokens?: number;
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  cost_usd?: number;
+  cost_idr?: number;
+  formatted_idr?: string;
+  latency_ms?: number;
+  model?: string;
+  tool_calls?: Array<{
+    name: string;
+    args?: Record<string, unknown>;
+    result?: unknown;
+  }>;
+}
+
+export interface ChatSSEErrorEvent {
+  error: string;
+  message: string;
 }
 
 /**

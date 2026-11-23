@@ -26,7 +26,8 @@ import {
 } from "@/components/chat";
 import { USD_TO_IDR_RATE } from "@/lib/config/pricing";
 import { chatApiService } from "@/lib/services/chatApiService";
-import type { ChatApiResponse, ChatSession } from "@/lib/types/chat";
+import { streamChatCompletions } from "@/lib/services/chatStreamService";
+import type { ChatApiResponse, ChatSession, ChatModelTier } from "@/lib/types/chat";
 
 interface UIMessage {
   id: string;
@@ -80,7 +81,7 @@ const CAPABILITY_CARDS = [
   },
 ];
 
-const DEFAULT_USER_ID = "pimpinan-bapenda-1";
+const DEFAULT_USER_ID = "pimpinan-bapenda";
 
 export default function HomePage() {
   const [messages, setMessages] = useState<UIMessage[]>([]);
@@ -96,6 +97,7 @@ export default function HomePage() {
     totalTokens: 0,
     costIdr: 0,
   });
+  const [modelTier, setModelTier] = useState<ChatModelTier>("fast");
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -224,8 +226,18 @@ export default function HomePage() {
       timestamp: timeStr,
     };
 
+    const assistantMsgId = `asst-${Date.now()}`;
+    const initialAssistantMessage: UIMessage = {
+      id: assistantMsgId,
+      role: "assistant",
+      content: "",
+      timestamp: timeStr,
+      dataSourceTier: "LIVE_CENTRAL",
+      waktuUpdate: timeStr,
+    };
+
     const updatedMessages = [...messages, userMessage];
-    setMessages(updatedMessages);
+    setMessages([...updatedMessages, initialAssistantMessage]);
     setIsGenerating(true);
     setActiveTool(undefined);
 
@@ -238,88 +250,99 @@ export default function HomePage() {
         content: m.content,
       }));
 
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId: sessionId || undefined,
-          userId: DEFAULT_USER_ID,
-          query: trimmed,
-          history: historyPayload,
-        }),
+      let accumulatedContent = "";
+      let executedToolName: string | undefined = undefined;
+
+      await streamChatCompletions({
+        sessionId: sessionId || undefined,
+        query: trimmed,
+        tier: modelTier,
+        history: historyPayload,
         signal: abortController.signal,
+        onToolStart: (event) => {
+          executedToolName = event.tool;
+          setActiveTool(event.tool);
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, toolName: event.tool } : m
+            )
+          );
+        },
+        onDelta: (chunk) => {
+          accumulatedContent += chunk;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId ? { ...m, content: accumulatedContent } : m
+            )
+          );
+        },
+        onDone: (doneData) => {
+          const isNewSessionCreated = !sessionId && Boolean(doneData.session_id);
+          if (doneData.session_id && doneData.session_id !== sessionId) {
+            setSessionId(doneData.session_id);
+          }
+
+          const primaryTool = doneData.tool_calls?.[0]?.name || executedToolName;
+          const toolResult = doneData.tool_calls?.[0]?.result as any;
+          const tier = toolResult?.data_source_tier || "LIVE_CENTRAL";
+          const waktuUpdate = toolResult?.waktu_penarikan || timeStr;
+
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantMsgId
+                ? {
+                    ...m,
+                    content: accumulatedContent || m.content,
+                    toolName: primaryTool,
+                    dataSourceTier: tier,
+                    waktuUpdate,
+                    tokens: doneData.total_tokens,
+                    costIdr: doneData.cost_idr,
+                    formattedCostIdr: doneData.formatted_idr,
+                    finopsCostFormatted: doneData.formatted_idr,
+                  }
+                : m
+            )
+          );
+
+          if (doneData.total_tokens || doneData.cost_idr) {
+            setFinopsTotals((prev) => ({
+              totalTokens: prev.totalTokens + (doneData.total_tokens || 0),
+              costIdr: prev.costIdr + (doneData.cost_idr || 0),
+            }));
+          }
+
+          if (isNewSessionCreated) {
+            loadSessions();
+          }
+        },
+        onError: (err) => {
+          throw err;
+        },
       });
-
-      const data: ChatApiResponse = await response.json();
-
-      if (!response.ok || (data as any).error) {
-        throw new Error(
-          (data as any).message ||
-            `HTTP ${response.status}: Gagal memproses query eksekutif.`
-        );
-      }
-
-      const isNewSessionCreated = !sessionId && Boolean(data.sessionId);
-      if (data.sessionId && data.sessionId !== sessionId) {
-        setSessionId(data.sessionId);
-      }
-
-      // Identify primary executed tool & data source tier from toolCalls payload
-      const primaryToolCall = data.toolCalls?.[0];
-      const primaryTool = primaryToolCall?.name;
-      const toolResult = primaryToolCall?.result as any;
-      const tier = toolResult?.data_source_tier || "LIVE_CENTRAL";
-      const waktuUpdate = toolResult?.waktu_penarikan || timeStr;
-
-      const assistantMessage: UIMessage = {
-        id: `asst-${Date.now()}`,
-        role: "assistant",
-        content: data.content,
-        timestamp: new Date().toLocaleTimeString("id-ID", {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-        toolName: primaryTool,
-        dataSourceTier: tier,
-        waktuUpdate,
-        tokens: data.finops?.totalTokens,
-        costIdr: data.finops?.costIdr,
-        formattedCostIdr: data.finops?.formattedIdr,
-        finopsCostFormatted: data.finops?.formattedIdr,
-      };
-
-      setMessages((prev) => [...prev, assistantMessage]);
-
-      if (data.finops) {
-        setFinopsTotals((prev) => ({
-          totalTokens: prev.totalTokens + (data.finops.totalTokens || 0),
-          costIdr: prev.costIdr + (data.finops.costIdr || 0),
-        }));
-      }
-
-      // Refresh sidebar sessions to reflect the newly created or updated session title and count
-      if (isNewSessionCreated) {
-        loadSessions();
-      }
     } catch (err: any) {
       if (err.name === "AbortError") {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `asst-aborted-${Date.now()}`,
-            role: "assistant",
-            content: "*(Analisis dihentikan oleh pimpinan)*",
-            timestamp: new Date().toLocaleTimeString("id-ID", {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-          },
-        ]);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? {
+                  ...m,
+                  content: m.content
+                    ? `${m.content}\n\n*(Analisis dihentikan oleh pimpinan)*`
+                    : "*(Analisis dihentikan oleh pimpinan)*",
+                }
+              : m
+          )
+        );
       } else {
-        console.error("Kesalahan komunikasi BFF /api/chat:", err);
+        console.error("Kesalahan komunikasi AI Gateway /api/chat:", err);
         setErrorBanner(
           err.message ||
             "Gagal menghubungi Backend Go BE STRONG. Silakan periksa koneksi lokal (port 8082) atau coba kembali."
+        );
+        // Remove empty placeholder message if no chunks were received
+        setMessages((prev) =>
+          prev.filter((m) => m.id !== assistantMsgId || m.content.length > 0)
         );
       }
     } finally {
@@ -400,6 +423,34 @@ export default function HomePage() {
                   totalTokens={finopsTotals.totalTokens}
                   costIdr={finopsTotals.costIdr}
                 />
+              </div>
+
+              {/* AI Gateway Model Tier Selector */}
+              <div className="flex items-center rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5 border border-slate-200 dark:border-slate-700 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setModelTier("fast")}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all ${
+                    modelTier === "fast"
+                      ? "bg-blue-600 text-white shadow-xs"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  }`}
+                  title="Tier Fast: Komputasi kilat deterministik & hemat token"
+                >
+                  ⚡ Fast
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModelTier("deep")}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all ${
+                    modelTier === "deep"
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  }`}
+                  title="Tier Deep: Analisis komprehensif mendalam multi-horizon"
+                >
+                  🔬 Deep
+                </button>
               </div>
 
               {/* Sesi Baru Header Button */}

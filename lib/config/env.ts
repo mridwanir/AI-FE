@@ -18,6 +18,7 @@ export interface ClientEnv {
   NEXT_PUBLIC_BESTRONG_MCP_URL: string;
   NEXT_PUBLIC_BESTRONG_MCP_POST_URL: string;
   NEXT_PUBLIC_CHAT_API_URL: string;
+  NEXT_PUBLIC_CHAT_STREAM_URL?: string;
   NEXT_PUBLIC_BESTRONG_API_URL?: string;
   NEXT_PUBLIC_MCP_SSE_URL?: string;
   NEXT_PUBLIC_MCP_TOKEN?: string;
@@ -28,6 +29,7 @@ export interface ServerEnv {
   LLM_MODEL: string;
   BESTRONG_MCP_TOKEN: string;
   MCP_BASE_URL: string;
+  BESTRONG_CHAT_COMPLETIONS_URL?: string;
   PORT: number;
 }
 
@@ -83,6 +85,12 @@ export const env = {
         "https://bestrong.bapenda.jabarprov.go.id/bestrong-ai/api/v1/chat"
       );
     },
+    get NEXT_PUBLIC_CHAT_STREAM_URL(): string {
+      return (
+        process.env.NEXT_PUBLIC_CHAT_STREAM_URL ||
+        "/api/chat"
+      );
+    },
     get NEXT_PUBLIC_BESTRONG_API_URL(): string {
       return (
         process.env.NEXT_PUBLIC_BESTRONG_API_URL ||
@@ -128,6 +136,16 @@ export const env = {
       return (
         process.env.MCP_BASE_URL ||
         "http://172.27.77.128:8084/bestrong-ai"
+      );
+    },
+    get BESTRONG_CHAT_COMPLETIONS_URL(): string {
+      assertServerSide("BESTRONG_CHAT_COMPLETIONS_URL");
+      const base = (
+        process.env.MCP_BASE_URL || "http://172.27.77.128:8084/bestrong-ai"
+      ).replace(/\/+$/, "");
+      return (
+        process.env.BESTRONG_CHAT_COMPLETIONS_URL ||
+        `${base}/api/v1/chat/completions`
       );
     },
     get PORT(): number {
