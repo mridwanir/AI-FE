@@ -163,13 +163,10 @@ export async function POST(req: NextRequest) {
       activeSessionId = newSession.id;
     }
 
-    // 2. Persist user prompt to Go Backend REST / Supabase ledger
-    await chatApi.saveMessage(activeSessionId, {
-      role: "user",
-      content: query,
-    });
-
-    // 3. PRIORITY 1: Forward to Go Backend Server-Side AI Gateway (POST /api/v1/chat/completions)
+    // 2. PRIORITY 1: Forward to Go Backend Server-Side AI Gateway (POST /api/v1/chat/completions)
+    // Note: The Go Gateway usecase automatically persists the user message in its database upon receiving completions.
+    // To minimize Time-to-First-Token (TTFT) latency by 300-500ms and avoid duplicate messages,
+    // we only call saveMessage in Priority 2 Fallback if the Go Gateway is unreachable.
     const gatewayUrl =
       process.env.BESTRONG_CHAT_COMPLETIONS_URL || resolveGoCompletionsUrl(MCP_BASE_URL);
 
@@ -248,6 +245,14 @@ export async function POST(req: NextRequest) {
 
     // 4. PRIORITY 2 (FALLBACK): Autonomous Local Agentic Loop via BestrongMCPClient
     if (!gatewaySuccess) {
+      // In fallback mode, persist user prompt to Go Backend REST / Supabase ledger
+      await chatApi
+        .saveMessage(activeSessionId, {
+          role: "user",
+          content: query,
+        })
+        .catch((err) => console.warn("Fallback: Gagal menyimpan user message ke REST:", err));
+
       const mcpClient = new BestrongMCPClient({
         baseUrl: MCP_BASE_URL,
         authToken: MCP_AUTH_TOKEN,

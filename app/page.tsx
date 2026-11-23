@@ -542,26 +542,31 @@ export default function HomePage() {
             ) : (
               /* Dialogue Thread */
               <div className="space-y-4 pb-2">
-                {messages.map((msg) => (
-                  <BalonChat
-                    key={msg.id}
-                    id={msg.id}
-                    role={msg.role}
-                    content={msg.content}
-                    timestamp={msg.timestamp}
-                    toolName={msg.toolName}
-                    dataSourceTier={msg.dataSourceTier}
-                    waktuUpdate={msg.waktuUpdate}
-                    tokens={msg.tokens}
-                    costIdr={msg.costIdr}
-                    formattedCostIdr={msg.formattedCostIdr}
-                    finopsCostFormatted={msg.finopsCostFormatted}
-                    onSuggestTopic={handleSendMessage}
-                  />
-                ))}
+                {messages.map((msg, idx) => {
+                  const isLast = idx === messages.length - 1;
+                  const isCurrentlyStreaming = isGenerating && isLast && msg.role === "assistant";
+                  return (
+                    <BalonChat
+                      key={msg.id}
+                      id={msg.id}
+                      role={msg.role}
+                      content={msg.content}
+                      timestamp={msg.timestamp}
+                      toolName={msg.toolName}
+                      dataSourceTier={msg.dataSourceTier}
+                      waktuUpdate={msg.waktuUpdate}
+                      tokens={msg.tokens}
+                      costIdr={msg.costIdr}
+                      formattedCostIdr={msg.formattedCostIdr}
+                      finopsCostFormatted={msg.finopsCostFormatted}
+                      onSuggestTopic={handleSendMessage}
+                      isStreaming={isCurrentlyStreaming}
+                    />
+                  );
+                })}
 
-                {/* In-Flight Thinking Skeleton */}
-                {isGenerating && (
+                {/* In-Flight Thinking Skeleton: only rendered as fallback if no assistant bubble is mounted */}
+                {isGenerating && messages[messages.length - 1]?.role !== "assistant" && (
                   <ThinkingIndicator
                     toolName={activeTool}
                     statusSubtitle="Koneksi SSE Aktif: Menarik angka eksak deterministik bebas halusinasi."

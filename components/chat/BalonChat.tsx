@@ -6,6 +6,7 @@ import { DataSourceBadge } from "./DataSourceBadge";
 import { DomainRefusalCard } from "./DomainRefusalCard";
 import { FinOpsWidget } from "./FinOpsWidget";
 import { MarkdownContent } from "./MarkdownContent";
+import { getToolDisplayName } from "./ThinkingIndicator";
 import { evaluateDataSourceBadge, type DataSourceBadgeState } from "./DataSourceBadge";
 import type { ChatMessage, ChatRole } from "@/lib/types/chat";
 import { calculateFinOpsCost } from "@/lib/config/pricing";
@@ -26,6 +27,7 @@ export interface BalonChatProps {
   finopsCostFormatted?: string;
   onSuggestTopic?: (topic: string) => void;
   className?: string;
+  isStreaming?: boolean;
 }
 
 export interface BalonChatView {
@@ -95,6 +97,7 @@ export const BalonChat: React.FC<BalonChatProps> = (props) => {
     role,
     content,
     timestamp,
+    toolName,
     dataSourceTier,
     badge,
     waktuUpdate,
@@ -104,6 +107,7 @@ export const BalonChat: React.FC<BalonChatProps> = (props) => {
     finopsCostFormatted,
     onSuggestTopic,
     className = "",
+    isStreaming = false,
   } = props;
 
   const [copied, setCopied] = useState(false);
@@ -160,32 +164,62 @@ export const BalonChat: React.FC<BalonChatProps> = (props) => {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 p-1 rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors focus:outline-none"
-              title="Salin jawaban"
-              aria-label="Salin pesan ke clipboard"
-            >
-              {copied ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span className="text-emerald-600 dark:text-emerald-400 font-medium text-[10px]">
-                    Tersalin
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline text-[10px]">Salin</span>
-                </>
-              )}
-            </button>
+            {content && content.trim().length > 0 && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 p-1 rounded hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors focus:outline-none"
+                title="Salin jawaban"
+                aria-label="Salin pesan ke clipboard"
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span className="text-emerald-600 dark:text-emerald-400 font-medium text-[10px]">
+                      Tersalin
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline text-[10px]">Salin</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
 
-        {/* Message Content with Markdown & Table Rendering */}
-        <MarkdownContent content={content} isUser={isUser} />
+        {/* Message Content with Markdown & Table Rendering OR Inline Loading Skeleton */}
+        {content ? (
+          <div className="relative">
+            <MarkdownContent content={content} isUser={isUser} />
+            {isStreaming && isAssistant && (
+              <span
+                className="inline-block w-1.5 h-3.5 ml-1 bg-blue-600 dark:bg-blue-400 animate-pulse align-middle rounded-xs"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+        ) : isAssistant ? (
+          <div className="py-2.5 space-y-2.5 animate-fadeIn">
+            <div className="flex items-center gap-2.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-600 dark:bg-blue-400"></span>
+              </span>
+              <span>{getToolDisplayName(toolName)}</span>
+            </div>
+            <div className="space-y-2 pt-1 opacity-70">
+              <div className="h-2.5 bg-slate-200 dark:bg-slate-700/60 rounded-full w-5/6 animate-pulse" />
+              <div className="h-2.5 bg-slate-200 dark:bg-slate-700/60 rounded-full w-3/5 animate-pulse" />
+              <div className="h-2.5 bg-slate-200 dark:bg-slate-700/60 rounded-full w-4/6 animate-pulse" />
+            </div>
+            <p className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">
+              Engine Go sedang mengolah data Samsat & komputasi pajak...
+            </p>
+          </div>
+        ) : null}
 
         {/* Optional Domain Refusal Card embed for out-of-scope assistant responses */}
         {isDomainRefusal && onSuggestTopic && (
